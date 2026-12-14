@@ -3,6 +3,7 @@
 
 create schema if not exists private;
 revoke all on schema private from public, anon, authenticated;
+grant usage on schema private to authenticated;
 
 create table if not exists public.contact_messages (
   id uuid primary key default gen_random_uuid(),
@@ -26,7 +27,7 @@ create table if not exists private.admin_users (
 );
 revoke all on private.admin_users from public, anon, authenticated;
 
-create or replace function public.is_portfolio_admin()
+create or replace function private.is_portfolio_admin()
 returns boolean
 language sql
 stable
@@ -38,24 +39,35 @@ as $$
     where user_id = (select auth.uid())
   );
 $$;
-revoke all on function public.is_portfolio_admin() from public, anon;
+revoke all on function private.is_portfolio_admin() from public, anon;
+grant execute on function private.is_portfolio_admin() to authenticated;
+create or replace function public.is_portfolio_admin()
+returns boolean
+language sql
+stable
+security invoker
+set search_path = ''
+as $$
+  select private.is_portfolio_admin();
+$$;
+revoke all on function public.is_portfolio_admin() from public, anon, authenticated;
 grant execute on function public.is_portfolio_admin() to authenticated;
 
 drop policy if exists "Only portfolio admin can read messages" on public.contact_messages;
 create policy "Only portfolio admin can read messages"
   on public.contact_messages for select to authenticated
-  using ((select public.is_portfolio_admin()));
+  using ((select private.is_portfolio_admin()));
 
 drop policy if exists "Only portfolio admin can update messages" on public.contact_messages;
 create policy "Only portfolio admin can update messages"
   on public.contact_messages for update to authenticated
-  using ((select public.is_portfolio_admin()))
-  with check ((select public.is_portfolio_admin()));
+  using ((select private.is_portfolio_admin()))
+  with check ((select private.is_portfolio_admin()));
 
 drop policy if exists "Only portfolio admin can delete messages" on public.contact_messages;
 create policy "Only portfolio admin can delete messages"
   on public.contact_messages for delete to authenticated
-  using ((select public.is_portfolio_admin()));
+  using ((select private.is_portfolio_admin()));
 
 create table if not exists private.contact_rate_limits (
   fingerprint text primary key check (fingerprint ~ '^[0-9a-f]{64}$'),
